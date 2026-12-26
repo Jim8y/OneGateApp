@@ -11,8 +11,7 @@ class ContractParameterConverter : JsonConverter<ContractParameter>
     {
         if (reader.TokenType == JsonTokenType.Null) return null;
         using var doc = JsonDocument.ParseValue(ref reader);
-        string text = doc.RootElement.GetRawText();
-        if (JToken.Parse(text) is not JObject input || input["type"] is null)
+        if (JToken.Parse(doc.RootElement.GetRawText()) is not JObject input || input["type"] is null)
             throw new JsonException("Expected a contract parameter with a type.");
         return ContractParameter.FromJson(input);
     }

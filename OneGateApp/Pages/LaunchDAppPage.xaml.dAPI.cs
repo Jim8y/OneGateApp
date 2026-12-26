@@ -124,19 +124,22 @@ partial class LaunchDAppPage
         return await rpcClient.InvokeScript(script);
     }
 
+    Task<Transaction> CreateTransactionAsync(InvocationArguments[] invocations, Signer[]? signers, TransactionAttribute[]? attributes, TransactionOptions? options)
+    {
+        if (invocations.Length == 0)
+            throw new DapiException(10002, "At least one invocation is required");
+        if (options?.SuggestedSystemFee <= 0 || options?.ExtraSystemFee < 0)
+            throw new DapiException(10002, "Invalid fee");
+        using var builder = new ScriptBuilder();
+        foreach (var invocation in invocations)
+            invocation.EmitScript(builder);
+        return rpcClient.MakeTransactionAsync(builder.ToArray(), signers: signers, attributes: attributes, options: options);
+    }
+
     [RpcMethod]
     async Task<UInt256> Invoke(InvocationArguments[] invocations, Signer[]? signers = null, TransactionAttribute[]? attributes = null, TransactionOptions? options = null)
     {
-        if (options?.SuggestedSystemFee <= 0 || options?.ExtraSystemFee < 0)
-            throw new DapiException(10002, "Invalid fee");
-        byte[] script;
-        using (var builder = new ScriptBuilder())
-        {
-            foreach (var invocation in invocations)
-                invocation.EmitScript(builder);
-            script = builder.ToArray();
-        }
-        Transaction tx = await rpcClient.MakeTransactionAsync(script, signers: signers, attributes: attributes, options: options);
+        Transaction tx = await CreateTransactionAsync(invocations, signers, attributes, options);
         List<TransactionIntent> intents = [];
         foreach (var invocation in invocations)
         {
@@ -155,16 +158,7 @@ partial class LaunchDAppPage
     [RpcMethod]
     async Task<ContractParametersContext> MakeTransaction(InvocationArguments[] invocations, Signer[]? signers = null, TransactionAttribute[]? attributes = null, TransactionOptions? options = null)
     {
-        if (options?.SuggestedSystemFee <= 0 || options?.ExtraSystemFee < 0)
-            throw new DapiException(10002, "Invalid fee");
-        byte[] script;
-        using (var builder = new ScriptBuilder())
-        {
-            foreach (var invocation in invocations)
-                invocation.EmitScript(builder);
-            script = builder.ToArray();
-        }
-        Transaction tx = await rpcClient.MakeTransactionAsync(script, signers: signers, attributes: attributes, options: options);
+        Transaction tx = await CreateTransactionAsync(invocations, signers, attributes, options);
         return new ContractParametersContext(null!, tx, protocolSettings.Network);
     }
 
@@ -302,15 +296,7 @@ partial class LaunchDAppPage
         JsonArray serializedParameters = new(parameters.Select(parameter => parameter is null
             ? null
             : System.Text.Json.JsonSerializer.SerializeToNode(parameter, parameter.GetType(), SharedOptions.JsonSerializerOptions)).ToArray());
-        RemoteDebugApprovalResult approval;
-        try
-        {
-            approval = await remoteDebugService.RequestDapiApprovalAsync(remoteDebugSessionId, method, serializedParameters);
-        }
-        catch
-        {
-            throw new OperationCanceledException();
-        }
+        RemoteDebugApprovalResult approval = await remoteDebugService.RequestDapiApprovalAsync(remoteDebugSessionId, method, serializedParameters);
         if (!approval.Approved) throw new OperationCanceledException();
         return approval;
     }
